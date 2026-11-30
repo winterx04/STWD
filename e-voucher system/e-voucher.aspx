@@ -52,7 +52,7 @@
   // Browsers/SharePoint can keep serving an old cached copy of this page after a
   // re-upload; this quietly re-fetches the page in the background (bypassing the
   // HTTP cache) and force-reloads once if the server's copy has a newer version.
-  window.__EVOUCHER_VERSION__ = '2026.11.28.6';
+  window.__EVOUCHER_VERSION__ = '2026.11.30.1';
   (function(){
     // Never do this during a sign-in redirect round trip - its response (code/state/
     // session_state) lives in the query string or hash of THIS exact page load, and a
@@ -660,6 +660,7 @@
     display:flex;align-items:center;justify-content:center;font-size:15px;
   }
   .section-icon.done{background:#e3f5ea;color:var(--success);}
+  .section-icon.timed-out{background:var(--danger-bg);color:var(--danger);}
   .section-head h2{margin:0;font-size:16.5px;color:var(--navy);}
   .section-sub{font-size:12.5px;color:var(--text-muted);margin-top:2px;}
   .section-count{
@@ -1422,6 +1423,45 @@
             <button type="button" class="pagination-btn" id="completedPrevBtn" aria-label="Previous page"><i class="fa-solid fa-chevron-left"></i></button>
             <span class="pagination-info" id="completedPageInfo">Page 1 of 1</span>
             <button type="button" class="pagination-btn" id="completedNextBtn" aria-label="Next page"><i class="fa-solid fa-chevron-right"></i></button>
+          </div>
+        </div>
+
+        <!-- Timed Out (2026-11-30): requests whose approval lapsed with no response (Status/any
+             stage "TIMED OUT"). Listed here instead of under Pending - see PENDING_STATUSES. -->
+        <div class="card">
+          <div class="section-head">
+            <div class="section-head-left">
+              <div class="section-icon timed-out"><i class="fa-solid fa-triangle-exclamation"></i></div>
+              <div>
+                <h2>Timed Out Requests</h2>
+                <div class="section-sub">Approval lapsed with no response</div>
+              </div>
+            </div>
+            <span class="section-count" id="timedOutCountBadge">0</span>
+          </div>
+          <div class="table-wrap">
+            <table class="requests-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Type</th>
+                  <th>Matter No</th>
+                  <th>Created By</th>
+                  <th>Payee</th>
+                  <th>Amount</th>
+                  <th>Date</th>
+                  <th>Status</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="requestsTimedOutBody"></tbody>
+            </table>
+          </div>
+          <div class="empty-state" id="requestsTimedOutEmpty" hidden><i class="fa-solid fa-inbox"></i>No timed out requests.</div>
+          <div class="pagination" id="timedOutPagination" hidden>
+            <button type="button" class="pagination-btn" id="timedOutPrevBtn" aria-label="Previous page"><i class="fa-solid fa-chevron-left"></i></button>
+            <span class="pagination-info" id="timedOutPageInfo">Page 1 of 1</span>
+            <button type="button" class="pagination-btn" id="timedOutNextBtn" aria-label="Next page"><i class="fa-solid fa-chevron-right"></i></button>
           </div>
         </div>
       </div>
@@ -2617,7 +2657,9 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
     'rejected': { label: 'Rejected', cls: 'rejected', icon: 'fa-circle-xmark' },
     'not-applicable': { label: 'Not Applicable', cls: 'neutral', icon: 'fa-circle-minus' }
   };
-  var PENDING_STATUSES = ['pending', 'timed-out'];
+  // Timed-out requests used to sit under Pending; since 2026-11-30 they have their own
+  // "Timed Out Requests" section, so only 'pending' counts as pending (table + stat card).
+  var PENDING_STATUSES = ['pending'];
 
   // Populated from the real "EVoucher System" SharePoint list by loadRequestsFromSharePoint()
   // below - no hardcoded/demo requests here.
@@ -2627,12 +2669,18 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
   var requestsPendingEmpty = document.getElementById('requestsPendingEmpty');
   var requestsCompletedBody = document.getElementById('requestsCompletedBody');
   var requestsCompletedEmpty = document.getElementById('requestsCompletedEmpty');
+  var requestsTimedOutBody = document.getElementById('requestsTimedOutBody');
+  var requestsTimedOutEmpty = document.getElementById('requestsTimedOutEmpty');
   var accountsPendingBody = document.getElementById('accountsPendingBody');
   var accountsPendingEmpty = document.getElementById('accountsPendingEmpty');
   var accountsCountBadge = document.getElementById('accountsCountBadge');
 
   var REQUESTS_PAGE_SIZE = 10;
-  var pendingPage = 1, completedPage = 1, accountsPage = 1;
+  var pendingPage = 1, completedPage = 1, timedOutPage = 1, accountsPage = 1;
+  var timedOutPagination = document.getElementById('timedOutPagination');
+  var timedOutPageInfo = document.getElementById('timedOutPageInfo');
+  var timedOutPrevBtn = document.getElementById('timedOutPrevBtn');
+  var timedOutNextBtn = document.getElementById('timedOutNextBtn');
   var pendingPagination = document.getElementById('pendingPagination');
   var pendingPageInfo = document.getElementById('pendingPageInfo');
   var pendingPrevBtn = document.getElementById('pendingPrevBtn');
@@ -2666,6 +2714,8 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
   pendingNextBtn.addEventListener('click', function(){ pendingPage++; renderRequestsList(); });
   completedPrevBtn.addEventListener('click', function(){ completedPage--; renderRequestsList(); });
   completedNextBtn.addEventListener('click', function(){ completedPage++; renderRequestsList(); });
+  timedOutPrevBtn.addEventListener('click', function(){ timedOutPage--; renderRequestsList(); });
+  timedOutNextBtn.addEventListener('click', function(){ timedOutPage++; renderRequestsList(); });
   accountsPrevBtn.addEventListener('click', function(){ accountsPage--; renderRequestsList(); });
   accountsNextBtn.addEventListener('click', function(){ accountsPage++; renderRequestsList(); });
 
@@ -2722,6 +2772,7 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
   var statRejectedCount = document.getElementById('statRejectedCount');
   var pendingCountBadge = document.getElementById('pendingCountBadge');
   var completedCountBadge = document.getElementById('completedCountBadge');
+  var timedOutCountBadge = document.getElementById('timedOutCountBadge');
 
   // Clicking a stat card filters the two tables down to that bucket - clicking the same one
   // again (or the clear link) goes back to showing everything. Only affects Pending/Completed
@@ -2767,7 +2818,7 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
     });
     statFilterHint.hidden = !requestsStatusFilter;
     if (requestsStatusFilter) statFilterHintText.textContent = 'Showing only ' + STAT_FILTER_LABELS[requestsStatusFilter] + ' requests.';
-    pendingPage = 1; completedPage = 1;
+    pendingPage = 1; completedPage = 1; timedOutPage = 1;
     renderRequestsList();
   }
 
@@ -2805,14 +2856,14 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
   requestsSearchInput.addEventListener('input', function(){
     requestsSearchQuery = requestsSearchInput.value.trim().toLowerCase();
     requestsSearchClear.hidden = !requestsSearchInput.value;
-    pendingPage = 1; completedPage = 1;
+    pendingPage = 1; completedPage = 1; timedOutPage = 1;
     renderRequestsList();
   });
   requestsSearchClear.addEventListener('click', function(){
     requestsSearchInput.value = '';
     requestsSearchQuery = '';
     requestsSearchClear.hidden = true;
-    pendingPage = 1; completedPage = 1;
+    pendingPage = 1; completedPage = 1; timedOutPage = 1;
     renderRequestsList();
   });
 
@@ -2821,7 +2872,7 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
     // each table heading reflect what's actually visible under the current search (across all
     // pages, not just the page currently showing).
     var pendingCount = 0, approvedCount = 0, rejectedCount = 0;
-    var pendingIndices = [], completedIndices = [], accountsIndices = [];
+    var pendingIndices = [], completedIndices = [], timedOutIndices = [], accountsIndices = [];
     var viewAll = canViewAllRequests();
     SUBMITTED_REQUESTS.forEach(function(reqItem, idx){
       // Accounts Approval is unaffected by the per-submitter restriction below - it's about
@@ -2834,6 +2885,8 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
       if (PENDING_STATUSES.indexOf(reqItem.status) !== -1){
         pendingCount++;
         if (matches) pendingIndices.push(idx);
+      } else if (reqItem.status === 'timed-out'){
+        if (matches) timedOutIndices.push(idx);
       } else {
         if (reqItem.status === 'approved' || reqItem.status === 'completed') approvedCount++;
         else if (reqItem.status === 'rejected') rejectedCount++;
@@ -2853,6 +2906,12 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
     requestsCompletedEmpty.hidden = completedIndices.length !== 0;
     updatePaginationControls(completedPagination, completedPageInfo, completedPrevBtn, completedNextBtn, completedResult.page, completedResult.totalPages);
 
+    var timedOutResult = paginateIndices(timedOutIndices, timedOutPage);
+    timedOutPage = timedOutResult.page;
+    requestsTimedOutBody.innerHTML = timedOutResult.pageIndices.map(function(idx){ return requestRowHtml(SUBMITTED_REQUESTS[idx], idx); }).join('');
+    requestsTimedOutEmpty.hidden = timedOutIndices.length !== 0;
+    updatePaginationControls(timedOutPagination, timedOutPageInfo, timedOutPrevBtn, timedOutNextBtn, timedOutResult.page, timedOutResult.totalPages);
+
     var accountsResult = paginateIndices(accountsIndices, accountsPage);
     accountsPage = accountsResult.page;
     accountsPendingBody.innerHTML = accountsResult.pageIndices.map(function(idx){ return accountsRowHtml(SUBMITTED_REQUESTS[idx], idx); }).join('');
@@ -2865,6 +2924,7 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
     statRejectedCount.textContent = rejectedCount;
     pendingCountBadge.textContent = pendingIndices.length;
     completedCountBadge.textContent = completedIndices.length;
+    timedOutCountBadge.textContent = timedOutIndices.length;
     renderReimbursementList();
   }
   // Exposed so the SharePoint integration script block can force a re-render once the
@@ -3072,6 +3132,10 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
     if (btn) openRequestDetails(parseInt(btn.getAttribute('data-idx'), 10));
   });
   requestsCompletedBody.addEventListener('click', function(e){
+    var btn = e.target.closest('.view-details-btn');
+    if (btn) openRequestDetails(parseInt(btn.getAttribute('data-idx'), 10));
+  });
+  requestsTimedOutBody.addEventListener('click', function(e){
     var btn = e.target.closest('.view-details-btn');
     if (btn) openRequestDetails(parseInt(btn.getAttribute('data-idx'), 10));
   });

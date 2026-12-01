@@ -1,0 +1,8 @@
+[      95ms] [ERROR] Access to fetch at 'file:///C:/Users/victoria.foo/AppData/Local/Temp/claude/d3cfa694d5ad4958/435b9030-9a05-4bfd-8e73-74a0a5bcbc64/scratchpad/evtest.html' from origin 'null' has been blocked by CORS policy: Cross origin requests are only supported for protocol schemes: chrome-experimental-site-token-provider, chrome-extension, chrome-untrusted, data, edge, http, https, isolated-app. @ file:///C:/Users/victoria.foo/AppData/Local/Temp/claude/d3cfa694d5ad4958/435b9030-9a05-4bfd-8e73-74a0a5bcbc64/scratchpad/evtest.html:1
+[      95ms] [ERROR] Failed to load resource: net::ERR_FAILED @ file:///C:/Users/victoria.foo/AppData/Local/Temp/claude/d3cfa694d5ad4958/435b9030-9a05-4bfd-8e73-74a0a5bcbc64/scratchpad/evtest.html:1
+[      96ms] [ERROR] Failed to load resource: net::ERR_FAILED @ https://alcdn.msauth.net/browser/2.38.2/js/msal-browser.min.js:1
+[     183ms] ReferenceError: msal is not defined
+    at file:///C:/Users/victoria.foo/AppData/Local/Temp/claude/d3cfa694d5ad4958/435b9030-9a05-4bfd-8e73-74a0a5bcbc64/scratchpad/evtest.html:4097:22
+    at file:///C:/Users/victoria.foo/AppData/Local/Temp/claude/d3cfa694d5ad4958/435b9030-9a05-4bfd-8e73-74a0a5bcbc64/scratchpad/evtest.html:4278:3
+[    1774ms] [WARNING] Could not load SharePoint choice columns - keeping built-in defaults. Error: SharePoint list "E-Voucher Master" not found at /sites/PowerPlatform
+    at file:///C:/Users/victoria.foo/AppData/Local/Temp/claude/d3cfa694d5ad4958/435b9030-9a05-4bfd-8e73-74a0a5bcbc64/scratchpad/evtest.html:4480:56 @ file:///C:/Users/victoria.foo/AppData/Local/Temp/claude/d3cfa694d5ad4958/435b9030-9a05-4bfd-8e73-74a0a5bcbc64/scratchpad/evtest.html:4626

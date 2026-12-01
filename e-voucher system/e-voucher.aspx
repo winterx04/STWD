@@ -52,7 +52,7 @@
   // Browsers/SharePoint can keep serving an old cached copy of this page after a
   // re-upload; this quietly re-fetches the page in the background (bypassing the
   // HTTP cache) and force-reloads once if the server's copy has a newer version.
-  window.__EVOUCHER_VERSION__ = '2026.12.01.3';
+  window.__EVOUCHER_VERSION__ = '2026.12.01.4';
   (function(){
     // Never do this during a sign-in redirect round trip - its response (code/state/
     // session_state) lives in the query string or hash of THIS exact page load, and a
@@ -600,7 +600,8 @@
   .btn-sm{padding:6px 14px;font-size:12.5px;}
 
   /* ---------- View Requests: stat cards, section headers, modernised table ---------- */
-  .stats-row{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:24px;}
+  .stats-row{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:24px;}
+  @media (max-width:1100px){.stats-row{grid-template-columns:repeat(2,1fr);}}
   @media (max-width:680px){.stats-row{grid-template-columns:1fr;}}
 
   .requests-search{
@@ -634,6 +635,9 @@
   .stat-card.pending.active{color:var(--primary-dark);}
   .stat-card.approved.active{color:var(--success);}
   .stat-card.rejected.active{color:var(--danger);}
+  /* Timed Out (2026-12-01): amber, so it reads apart from the red Rejected card. */
+  .stat-card.timed-out .stat-icon{background:#fdf1dc;color:#b45309;}
+  .stat-card.timed-out.active{color:#b45309;}
   .stat-card .stat-icon{
     width:46px;height:46px;border-radius:12px;flex-shrink:0;
     display:flex;align-items:center;justify-content:center;font-size:18px;
@@ -1338,6 +1342,13 @@
             <div>
               <div class="stat-num" id="statRejectedCount">0</div>
               <div class="stat-text">Rejected</div>
+            </div>
+          </div>
+          <div class="stat-card timed-out" id="statCardTimedOut" data-filter="timed-out" role="button" tabindex="0" aria-pressed="false">
+            <div class="stat-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>
+            <div>
+              <div class="stat-num" id="statTimedOutCount">0</div>
+              <div class="stat-text">Timed Out</div>
             </div>
           </div>
         </div>
@@ -2770,6 +2781,7 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
   var statPendingCount = document.getElementById('statPendingCount');
   var statApprovedCount = document.getElementById('statApprovedCount');
   var statRejectedCount = document.getElementById('statRejectedCount');
+  var statTimedOutCount = document.getElementById('statTimedOutCount');
   var pendingCountBadge = document.getElementById('pendingCountBadge');
   var completedCountBadge = document.getElementById('completedCountBadge');
   var timedOutCountBadge = document.getElementById('timedOutCountBadge');
@@ -2778,7 +2790,7 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
   // again (or the clear link) goes back to showing everything. Only affects Pending/Completed
   // & Rejected, not the separate Accounts Approval table.
   var requestsStatusFilter = null;
-  var STAT_FILTER_LABELS = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected' };
+  var STAT_FILTER_LABELS = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected', 'timed-out': 'Timed Out' };
   var statCards = Array.prototype.slice.call(document.querySelectorAll('.stat-card[data-filter]'));
   var statFilterHint = document.getElementById('statFilterHint');
   var statFilterHintText = document.getElementById('statFilterHintText');
@@ -2789,6 +2801,7 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
     if (requestsStatusFilter === 'pending') return PENDING_STATUSES.indexOf(reqItem.status) !== -1;
     if (requestsStatusFilter === 'approved') return reqItem.status === 'approved' || reqItem.status === 'completed';
     if (requestsStatusFilter === 'rejected') return reqItem.status === 'rejected';
+    if (requestsStatusFilter === 'timed-out') return reqItem.status === 'timed-out';
     return true;
   }
 
@@ -2871,7 +2884,7 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
     // Stat cards always reflect the true overall totals; the section count badges next to
     // each table heading reflect what's actually visible under the current search (across all
     // pages, not just the page currently showing).
-    var pendingCount = 0, approvedCount = 0, rejectedCount = 0;
+    var pendingCount = 0, approvedCount = 0, rejectedCount = 0, timedOutCount = 0;
     var pendingIndices = [], completedIndices = [], timedOutIndices = [], accountsIndices = [];
     var viewAll = canViewAllRequests();
     SUBMITTED_REQUESTS.forEach(function(reqItem, idx){
@@ -2886,6 +2899,7 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
         pendingCount++;
         if (matches) pendingIndices.push(idx);
       } else if (reqItem.status === 'timed-out'){
+        timedOutCount++;
         if (matches) timedOutIndices.push(idx);
       } else {
         if (reqItem.status === 'approved' || reqItem.status === 'completed') approvedCount++;
@@ -2922,6 +2936,7 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
     statPendingCount.textContent = pendingCount;
     statApprovedCount.textContent = approvedCount;
     statRejectedCount.textContent = rejectedCount;
+    statTimedOutCount.textContent = timedOutCount;
     pendingCountBadge.textContent = pendingIndices.length;
     completedCountBadge.textContent = completedIndices.length;
     timedOutCountBadge.textContent = timedOutIndices.length;

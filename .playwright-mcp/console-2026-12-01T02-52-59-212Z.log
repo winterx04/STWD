@@ -1,0 +1,7 @@
+[     126ms] [ERROR] Access to fetch at 'file:///C:/Users/victoria.foo/AppData/Local/Temp/claude/d3cfa694d5ad4958/435b9030-9a05-4bfd-8e73-74a0a5bcbc64/scratchpad/evtest.html' from origin 'null' has been blocked by CORS policy: Cross origin requests are only supported for protocol schemes: chrome-experimental-site-token-provider, chrome-extension, chrome-untrusted, data, edge, http, https, isolated-app. @ file:///C:/Users/victoria.foo/AppData/Local/Temp/claude/d3cfa694d5ad4958/435b9030-9a05-4bfd-8e73-74a0a5bcbc64/scratchpad/evtest.html:1
+[     127ms] [ERROR] Failed to load resource: net::ERR_FAILED @ file:///C:/Users/victoria.foo/AppData/Local/Temp/claude/d3cfa694d5ad4958/435b9030-9a05-4bfd-8e73-74a0a5bcbc64/scratchpad/evtest.html:1
+[     127ms] [ERROR] Failed to load resource: net::ERR_FAILED @ https://alcdn.msauth.net/browser/2.38.2/js/msal-browser.min.js:1
+[     217ms] ReferenceError: msal is not defined
+    at file:///C:/Users/victoria.foo/AppData/Local/Temp/claude/d3cfa694d5ad4958/435b9030-9a05-4bfd-8e73-74a0a5bcbc64/scratchpad/evtest.html:4108:22
+    at file:///C:/Users/victoria.foo/AppData/Local/Temp/claude/d3cfa694d5ad4958/435b9030-9a05-4bfd-8e73-74a0a5bcbc64/scratchpad/evtest.html:4289:3
+[    2058ms] [ERROR] Failed to load resource: the server responded with a status of 409 (Conflict) @ https://stwdkl.sharepoint.com/sites/PowerPlatform/_api/web/lists/getbytitle('E-Voucher%20Master')/items(42)/AttachmentFiles/add(FileName='b.pdf'):1

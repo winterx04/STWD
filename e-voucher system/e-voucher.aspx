@@ -52,7 +52,7 @@
   // Browsers/SharePoint can keep serving an old cached copy of this page after a
   // re-upload; this quietly re-fetches the page in the background (bypassing the
   // HTTP cache) and force-reloads once if the server's copy has a newer version.
-  window.__EVOUCHER_VERSION__ = '2026.12.01.4';
+  window.__EVOUCHER_VERSION__ = '2026.12.01.5';
   (function(){
     // Never do this during a sign-in redirect round trip - its response (code/state/
     // session_state) lives in the query string or hash of THIS exact page load, and a
@@ -1627,6 +1627,7 @@
     <h2>Request Submitted</h2>
     <p>Request ID: <strong id="refNumber"></strong></p>
     <p id="successSummary"></p>
+    <p class="hint warning" id="successAttachmentWarning" style="margin-top:10px;" hidden></p>
     <p class="hint" style="margin-top:14px;">Your request has been recorded in SharePoint and routed for verification and approval.</p>
     <div style="margin-top:18px;">
       <button type="button" class="btn btn-primary" id="closeModalBtn">Close</button>
@@ -2628,6 +2629,16 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
       submitBtn.innerHTML = originalSubmitHtml;
       refNumber.textContent = created.id;
       successSummary.textContent = data.payee + ' - ' + data.currency + ' ' + data.totalAmount + ' submitted for approval.';
+      // Attachments that still failed after a retry - the request itself was saved, so say
+      // exactly which files are missing rather than letting it look complete.
+      var attachmentWarning = document.getElementById('successAttachmentWarning');
+      var failedFiles = created.failedAttachments || [];
+      attachmentWarning.hidden = !failedFiles.length;
+      attachmentWarning.textContent = failedFiles.length
+        ? '⚠ ' + failedFiles.length + ' attachment' + (failedFiles.length === 1 ? '' : 's') + ' could not be uploaded: ' +
+          failedFiles.join(', ') + '. Please contact IT to have ' + (failedFiles.length === 1 ? 'it' : 'them') +
+          ' added to request ID ' + created.id + '.'
+        : '';
       successModal.hidden = false;
       resetForm();
       // The success modal is a fixed overlay on top of whichever view is active, so switching
@@ -5048,26 +5059,60 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
   }
   window.lookupActiveMatter = lookupActiveMatter;
 
+  // Resolves with { failed: [file names] } - never rejects, so the caller can tell the user.
+  // Fixes for "3 attachments uploaded, only 2 visible" (2026-12-01):
+  // - files go up ONE AT A TIME: parallel AttachmentFiles/add calls on the same list item hit
+  //   SharePoint save conflicts and some were silently dropped;
+  // - a failed upload is retried once after a short pause (conflicts/throttling are transient);
+  // - an apostrophe in a file name broke the FileName='...' OData literal - now doubled ('');
+  // - two files with the same name collided - later ones are renamed "name (2).ext" etc.
   function uploadAttachmentsForItem(itemId, filesToUpload){
-    if (!filesToUpload || !filesToUpload.length) return Promise.resolve();
+    var list = Array.prototype.slice.call(filesToUpload || []);
+    if (!list.length) return Promise.resolve({ failed: [] });
+    var failed = [];
+    var usedNames = {};
+    function uniqueName(name){
+      var key = name.toLowerCase();
+      if (!usedNames[key]){ usedNames[key] = true; return name; }
+      var dot = name.lastIndexOf('.');
+      var stem = dot > 0 ? name.slice(0, dot) : name;
+      var ext = dot > 0 ? name.slice(dot) : '';
+      for (var n = 2; ; n++){
+        var candidate = stem + ' (' + n + ')' + ext;
+        if (!usedNames[candidate.toLowerCase()]){ usedNames[candidate.toLowerCase()] = true; return candidate; }
+      }
+    }
     return getSpRestToken().then(function(token){
       var restBase = 'https://' + SP_HOSTNAME + SP_SITE_PATH + "/_api/web/lists/getbytitle('" +
         encodeURIComponent(SP_MASTER_LIST_NAME) + "')/items(" + itemId + ')/AttachmentFiles/add(FileName=\'';
-      var uploads = Array.prototype.map.call(filesToUpload, function(file){
-        return file.arrayBuffer().then(function(buf){
-          return fetch(restBase + encodeURIComponent(file.name) + "')", {
-            method: 'POST',
-            headers: {
-              'Authorization': 'Bearer ' + token.accessToken,
-              'Accept': 'application/json;odata=verbose'
-            },
-            body: buf
-          }).then(function(res){
-            if (!res.ok) throw new Error('Attachment upload failed for ' + file.name + ' (' + res.status + ')');
+      function postOnce(name, buf){
+        return fetch(restBase + encodeURIComponent(name.replace(/'/g, "''")) + "')", {
+          method: 'POST',
+          headers: {
+            'Authorization': 'Bearer ' + token.accessToken,
+            'Accept': 'application/json;odata=verbose'
+          },
+          body: buf
+        }).then(function(res){
+          if (!res.ok) return res.text().then(function(t){ throw new Error('Attachment upload failed for ' + name + ' (' + res.status + '): ' + t); });
+        });
+      }
+      return list.reduce(function(chain, file){
+        return chain.then(function(){
+          var name = uniqueName(file.name);
+          return file.arrayBuffer().then(function(buf){
+            return postOnce(name, buf).catch(function(){
+              return new Promise(function(r){ setTimeout(r, 1500); }).then(function(){ return postOnce(name, buf); });
+            });
+          }).catch(function(err){
+            console.warn(err);
+            failed.push(file.name);
           });
         });
-      });
-      return Promise.all(uploads);
+      }, Promise.resolve()).then(function(){ return { failed: failed }; });
+    }).catch(function(err){
+      console.warn('Could not upload attachments.', err);
+      return { failed: list.map(function(f){ return f.name; }) };
     });
   }
 
@@ -5256,8 +5301,9 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
         });
       });
     }).then(function(){
-      return uploadAttachmentsForItem(createdMaster.id, attachmentFiles).catch(function(err){
-        console.warn('Item was created, but one or more attachments failed to upload.', err);
+      return uploadAttachmentsForItem(createdMaster.id, attachmentFiles).then(function(result){
+        // Passed back so the success message can say which files didn't make it.
+        createdMaster.failedAttachments = result.failed;
       });
     }).then(function(){
       return createdMaster;

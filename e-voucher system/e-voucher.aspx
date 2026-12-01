@@ -52,7 +52,7 @@
   // Browsers/SharePoint can keep serving an old cached copy of this page after a
   // re-upload; this quietly re-fetches the page in the background (bypassing the
   // HTTP cache) and force-reloads once if the server's copy has a newer version.
-  window.__EVOUCHER_VERSION__ = '2026.11.30.1';
+  window.__EVOUCHER_VERSION__ = '2026.12.01.3';
   (function(){
     // Never do this during a sign-in redirect round trip - its response (code/state/
     // session_state) lives in the query string or hash of THIS exact page load, and a
@@ -4695,7 +4695,11 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
 
   // No query -> the group's own member list (so clicking the field alone already shows a
   // dropdown of people, per the "click to choose OR type to search" requirement).
-  function searchPeople(query, groupId){
+  // opts.includeSelf: keep the signed-in user in the results. Only the Payee picker uses it
+  // (2026-12-01) - a Staff Claim's payee is often the submitter themselves; the self-exclusion
+  // below is an approver rule and was wrongly hiding them from Payee too.
+  function searchPeople(query, groupId, opts){
+    opts = opts || {};
     return fetchGroupMembers(groupId).then(function(members){
       var list = members;
       // A lawyer/partner can't verify or approve their own claim, so the person submitting
@@ -4704,8 +4708,18 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
       // place - they all share this same search, so excluding here covers all of them.
       // Exception: the shared vouchers@ mailbox submits on others' behalf, so it may pick itself.
       var selfEmail = (window.__currentUserEmail || '').toLowerCase();
-      if (selfEmail && selfEmail !== 'vouchers@stwd.com.my'){
+      if (selfEmail && selfEmail !== 'vouchers@stwd.com.my' && !opts.includeSelf){
         list = list.filter(function(p){ return (personEmail(p) || '').toLowerCase() !== selfEmail; });
+      }
+      // Payee: make sure the signed-in user is offered even if they aren't a member of the
+      // payee group (reported 2026-12-01 - User A missing from their own Payee list). Applies
+      // to every signed-in account, including the shared vouchers@ mailbox.
+      if (opts.includeSelf && selfEmail && window.__currentUserName){
+        var selfListed = list.some(function(p){ return (personEmail(p) || '').toLowerCase() === selfEmail || (p.mail || '').toLowerCase() === selfEmail; });
+        if (!selfListed){
+          list = list.concat([{ id: 'self', displayName: window.__currentUserName, mail: selfEmail, userPrincipalName: selfEmail }])
+            .sort(function(a, b){ return (a.displayName || '').localeCompare(b.displayName || ''); });
+        }
       }
       if (query){
         var q = query.toLowerCase();
@@ -4798,7 +4812,7 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
         box.innerHTML = '<div class="p-status"><i class="fa-solid fa-spinner fa-spin"></i> Loading...</div>';
         showBox();
       }
-      searchPeople(query, groupId).then(function(people){
+      searchPeople(query, groupId, { includeSelf: !!config.includeSelf }).then(function(people){
         // Some pickers exclude whoever is CURRENTLY picked in another field (e.g. Senior
         // Partner 1 can't be the same person as Partner-In-Charge) - read that other field's
         // live value each time rather than a fixed email, so it stays correct as that other
@@ -5746,6 +5760,7 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
     // suggestions are purely a convenience for the shared-account case.
     setupPeoplePicker({
       inputId: 'payee', suggestionsId: 'payeeSuggestions', groupId: GROUP_PAYEE,
+      includeSelf: true, // the submitter is often their own payee
       isActive: function(){ return document.getElementById('nominalType').value === 'staff'; }
     });
     // Warm the member lists now so the first click on a picker isn't left waiting on Graph.

@@ -52,7 +52,7 @@
   // Browsers/SharePoint can keep serving an old cached copy of this page after a
   // re-upload; this quietly re-fetches the page in the background (bypassing the
   // HTTP cache) and force-reloads once if the server's copy has a newer version.
-  window.__EVOUCHER_VERSION__ = '2026.12.01.5';
+  window.__EVOUCHER_VERSION__ = '2026.12.02.2';
   (function(){
     // Never do this during a sign-in redirect round trip - its response (code/state/
     // session_state) lives in the query string or hash of THIS exact page load, and a
@@ -3082,6 +3082,7 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
     // missing data shows a placeholder instead of silently disappearing, so it's clear
     // whether something genuinely wasn't captured.
     var paymentRows = [
+      ['Mode Of Payment', val(reqItem.formData && reqItem.formData.modeOfPayment)],
       ['Bank Name', val(reqItem.bankName)],
       ['Bank Account Number', val(reqItem.bankAccountNumber)]
     ];
@@ -4458,11 +4459,15 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
 
   function graphRequest(path, options){
     options = options || {};
+    // "path" is usually relative ("/sites/..."), but Graph's own "@odata.nextLink" pagination
+    // cursor (see fetchAllGraphPages) comes back as a full URL - pass it straight through
+    // instead of double-prefixing it with GRAPH_BASE.
+    var url = /^https?:\/\//i.test(path) ? path : GRAPH_BASE + path;
     return window.getGraphToken(['Sites.ReadWrite.All']).then(function(token){
       var headers = { 'Authorization': 'Bearer ' + token.accessToken };
       if (options.body) headers['Content-Type'] = 'application/json';
       for (var k in (options.headers || {})) headers[k] = options.headers[k];
-      return fetch(GRAPH_BASE + path, {
+      return fetch(url, {
         method: options.method || 'GET',
         headers: headers,
         body: options.body
@@ -4473,6 +4478,22 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
       }
       return res.status === 204 ? null : res.json();
     });
+  }
+
+  // Follows Graph's "@odata.nextLink" pagination to collect every item across every page,
+  // not just the first one - a single $top=N request only ever returns the FIRST N items
+  // (there's no $orderby here; Graph rejects ordering by a list-item field unless that column
+  // is indexed), so once a list grows past N rows, newly submitted (and so newest) items fell
+  // outside that first page and silently never showed up in View Requests (reported 2026-12-02).
+  function fetchAllGraphPages(path){
+    function fetchPage(url, acc){
+      return graphRequest(url).then(function(result){
+        var all = acc.concat((result && result.value) || []);
+        var nextLink = result && result['@odata.nextLink'];
+        return nextLink ? fetchPage(nextLink, all) : all;
+      });
+    }
+    return fetchPage(path, []);
   }
 
   function getSpSiteId(){
@@ -5334,16 +5355,18 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
           // No $orderby here - Graph rejects ordering by a list-item field ("fields/Created")
           // unless that column is indexed, which silently failed the whole request. Sort
           // newest-first on our side instead, using the item's own createdDateTime.
-          graphRequest('/sites/' + siteId + '/lists/' + ids[0] + '/items?$expand=fields&$top=200'),
+          // fetchAllGraphPages follows every page, not just the first $top=200 - otherwise the
+          // newest submissions fall off the list entirely once Master passes 200 rows.
+          fetchAllGraphPages('/sites/' + siteId + '/lists/' + ids[0] + '/items?$expand=fields&$top=200'),
           // Details has no direct filter-by-MasterID here (that column isn't indexed either) -
           // pull them all in one shot and group client-side instead of one query per Master row.
-          graphRequest('/sites/' + siteId + '/lists/' + ids[1] + '/items?$expand=fields&$top=999'),
+          fetchAllGraphPages('/sites/' + siteId + '/lists/' + ids[1] + '/items?$expand=fields&$top=999'),
           fetchAllAttachments()
         ]);
       });
     }).then(function(results){
-      var masterRows = (results[0] && results[0].value) || [];
-      var detailRows = (results[1] && results[1].value) || [];
+      var masterRows = results[0] || [];
+      var detailRows = results[1] || [];
       var attachmentsByMasterId = results[2] || {};
       masterRows.sort(function(a, b){ return (b.createdDateTime || '').localeCompare(a.createdDateTime || ''); });
 

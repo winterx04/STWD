@@ -52,7 +52,7 @@
   // Browsers/SharePoint can keep serving an old cached copy of this page after a
   // re-upload; this quietly re-fetches the page in the background (bypassing the
   // HTTP cache) and force-reloads once if the server's copy has a newer version.
-  window.__EVOUCHER_VERSION__ = '2026.12.02.2';
+  window.__EVOUCHER_VERSION__ = '2026.12.02.3';
   (function(){
     // Never do this during a sign-in redirect round trip - its response (code/state/
     // session_state) lives in the query string or hash of THIS exact page load, and a
@@ -5452,11 +5452,29 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
           var seniorPartner2Name = seniorPartner2User.displayName || '';
           var accountsName = accountsUser.displayName || '';
 
-          // Ready for Accounts purely when SharePoint's AccountsStatus reads exactly "Pending" -
-          // the approval flow sets that once the earlier stages are done, so the page doesn't
-          // second-guess the routing itself. (Not classifyApprovalStatus: that also treats a
-          // blank/"New" status as pending.)
-          var readyForAccounts = (f.AccountsStatus || '').trim().toLowerCase() === 'pending';
+          // A request only goes to Accounts once EVERY approver assigned to it has signed off.
+          // Which stages apply is decided by who was actually assigned (the *LookupId columns),
+          // so it follows the routing matrix without repeating it here. Using the LookupId rather
+          // than the resolved name means a user lookup that failed to resolve can't make a
+          // required stage look "not assigned".
+          var requiredStages = [
+            { assigned: f.LawyerInChargeLookupId,    status: f.LawyerStatus },
+            { assigned: f.HeadOfDepartmentLookupId,  status: f.HeadOfDepartmentStatus },
+            { assigned: f.PartnerInChargeLookupId,   status: f.PartnerStatus },
+            { assigned: f.SeniorPartner1LookupId,    status: f.SeniorPartner1Status },
+            { assigned: f.SeniorPartner2LookupId,    status: f.SeniorPartner2Status }
+          ];
+          var allApproversCleared = requiredStages.every(function(stage){
+            if (!stage.assigned) return true; // stage doesn't apply to this request
+            var bucket = classifyApprovalStatus(stage.status);
+            // 'approved' covers Approved and Verified; 'not-applicable' is non-blocking.
+            // Blank/"New" status falls through to 'pending', so it correctly blocks.
+            return bucket === 'approved' || bucket === 'not-applicable';
+          });
+          // Still requires the flow's own AccountsStatus = "Pending", and nothing rejected/timed out.
+          var readyForAccounts = allApproversCleared &&
+            status !== 'rejected' && status !== 'timed-out' &&
+            (f.AccountsStatus || '').trim().toLowerCase() === 'pending';
 
           return {
             ref: row.id,

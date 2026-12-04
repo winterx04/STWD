@@ -52,7 +52,7 @@
   // Browsers/SharePoint can keep serving an old cached copy of this page after a
   // re-upload; this quietly re-fetches the page in the background (bypassing the
   // HTTP cache) and force-reloads once if the server's copy has a newer version.
-  window.__EVOUCHER_VERSION__ = '2026.12.02.3';
+  window.__EVOUCHER_VERSION__ = '2026.12.04.1';
   (function(){
     // Never do this during a sign-in redirect round trip - its response (code/state/
     // session_state) lives in the query string or hash of THIS exact page load, and a
@@ -5143,31 +5143,51 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
   // attachments at all, so this reads them back the same way they're written: classic REST,
   // here using $expand=AttachmentFiles to pull every Master item's attachments in one request
   // rather than one call per row.
+  // Paged (2026-12-04): this used to be a single $top=500 request with no paging, so once the
+  // list passed 500 items every request after the 500th (ID 665 onwards, since some IDs were
+  // deleted) showed "Not set" under Attachments. Now it follows each page's next link - or, if
+  // SharePoint omits one on a full page, continues from the last Id with a $skiptoken.
+  var ATTACHMENTS_PAGE_SIZE = 500;
+  var ATTACHMENTS_MAX_PAGES = 100;
   function fetchAllAttachments(){
-    var url = 'https://' + SP_HOSTNAME + SP_SITE_PATH + "/_api/web/lists/getbytitle('" +
-      encodeURIComponent(SP_MASTER_LIST_NAME) + "')/items?$select=Id,AttachmentFiles/FileName,AttachmentFiles/ServerRelativeUrl&$expand=AttachmentFiles&$top=500";
+    var baseUrl = 'https://' + SP_HOSTNAME + SP_SITE_PATH + "/_api/web/lists/getbytitle('" +
+      encodeURIComponent(SP_MASTER_LIST_NAME) + "')/items?$select=Id,AttachmentFiles/FileName,AttachmentFiles/ServerRelativeUrl" +
+      '&$expand=AttachmentFiles&$orderby=Id&$top=' + ATTACHMENTS_PAGE_SIZE;
+    var byId = {};
     return getSpRestToken().then(function(token){
-      return fetch(url, {
-        headers: {
-          'Authorization': 'Bearer ' + token.accessToken,
-          'Accept': 'application/json;odata=nometadata'
-        }
-      });
-    }).then(function(res){
-      return res.ok ? res.json() : { value: [] };
-    }).then(function(result){
-      var byId = {};
-      (result.value || []).forEach(function(item){
-        if (item.AttachmentFiles && item.AttachmentFiles.length){
-          byId[item.Id] = item.AttachmentFiles.map(function(a){
-            return { name: a.FileName, url: 'https://' + SP_HOSTNAME + a.ServerRelativeUrl };
+      function fetchPage(url, pageNo){
+        return fetch(url, {
+          headers: {
+            'Authorization': 'Bearer ' + token.accessToken,
+            'Accept': 'application/json;odata=nometadata'
+          }
+        }).then(function(res){
+          if (!res.ok) throw new Error('Attachments request failed (' + res.status + ')');
+          return res.json();
+        }).then(function(result){
+          var items = result.value || [];
+          var lastId = 0;
+          items.forEach(function(item){
+            if (item.Id > lastId) lastId = item.Id;
+            if (item.AttachmentFiles && item.AttachmentFiles.length){
+              byId[item.Id] = item.AttachmentFiles.map(function(a){
+                return { name: a.FileName, url: 'https://' + SP_HOSTNAME + a.ServerRelativeUrl };
+              });
+            }
           });
-        }
-      });
-      return byId;
+          if (pageNo >= ATTACHMENTS_MAX_PAGES) return byId;
+          var nextUrl = result['odata.nextLink'] || result['@odata.nextLink'] || result.__next;
+          if (!nextUrl && items.length >= ATTACHMENTS_PAGE_SIZE && lastId){
+            nextUrl = baseUrl + '&$skiptoken=' + encodeURIComponent('Paged=TRUE&p_ID=' + lastId);
+          }
+          return nextUrl ? fetchPage(nextUrl, pageNo + 1) : byId;
+        });
+      }
+      return fetchPage(baseUrl, 1);
     }).catch(function(err){
+      // Keep whatever pages did load rather than blanking every request's attachments.
       console.warn('Could not load attachments.', err);
-      return {};
+      return byId;
     });
   }
 

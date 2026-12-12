@@ -52,7 +52,7 @@
   // Browsers/SharePoint can keep serving an old cached copy of this page after a
   // re-upload; this quietly re-fetches the page in the background (bypassing the
   // HTTP cache) and force-reloads once if the server's copy has a newer version.
-  window.__EVOUCHER_VERSION__ = '2026.12.04.1';
+  window.__EVOUCHER_VERSION__ = '2026.12.12.1';
   (function(){
     // Never do this during a sign-in redirect round trip - its response (code/state/
     // session_state) lives in the query string or hash of THIS exact page load, and a
@@ -434,10 +434,10 @@
      to need real room, while Invoice No./Amount/the remove button stay compact. */
   #lineItemsTable{table-layout:fixed;}
   #lineItemsTable th{white-space:normal;}
-  #lineItemsTable th:nth-child(1),#lineItemsTable td:nth-child(1){width:52%;}
-  #lineItemsTable th:nth-child(2),#lineItemsTable td:nth-child(2){width:23%;}
-  #lineItemsTable th:nth-child(3),#lineItemsTable td:nth-child(3){width:17%;}
-  #lineItemsTable th:nth-child(4),#lineItemsTable td:nth-child(4){width:8%;}
+  /* Invoice/Ref No. column removed from the form 2026-12-12 - Description / Amount / remove. */
+  #lineItemsTable th:nth-child(1),#lineItemsTable td:nth-child(1){width:72%;}
+  #lineItemsTable th:nth-child(2),#lineItemsTable td:nth-child(2){width:20%;}
+  #lineItemsTable th:nth-child(3),#lineItemsTable td:nth-child(3){width:8%;}
   td.remove-cell{vertical-align:middle;}
   .row-remove{
     background:none;border:none;color:var(--danger);cursor:pointer;
@@ -1226,7 +1226,6 @@
                 <thead>
                   <tr>
                     <th>Payment Description</th>
-                    <th>Invoice Number/Reference Number</th>
                     <th>Amount</th>
                     <th></th>
                   </tr>
@@ -1946,7 +1945,6 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
     tr.innerHTML =
       '<td><textarea class="desc-input" maxlength="' + DESC_MAX_LENGTH + '" placeholder="Payment Description" rows="2">' + (data.description ? escapeHtml(data.description) : '') + '</textarea>' +
       charCounterHtml(data.description ? data.description.length : 0, DESC_MAX_LENGTH) + '</td>' +
-      '<td><input type="text" class="invoice-input" placeholder="Invoice/Ref no." value="' + (data.invoice ? escapeHtml(data.invoice) : '') + '"></td>' +
       '<td class="amount-cell"><input type="text" inputmode="decimal" class="amount-input" placeholder="0.00" value="' + (data.amount ? formatAmount(data.amount) : '') + '"></td>' +
       '<td class="remove-cell"><button type="button" class="row-remove" title="Remove row"><i class="fa-solid fa-trash"></i></button></td>';
     lineItemsBody.appendChild(tr);
@@ -2402,17 +2400,6 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
       errors.push('Add at least one payment line item with a description and amount.');
     }
 
-    var invoiceMissing = false;
-    rows.forEach(function(tr){
-      var hasContent = tr.querySelector('.desc-input').value.trim() || parseAmount(tr.querySelector('.amount-input').value) > 0;
-      var invoiceEl = tr.querySelector('.invoice-input');
-      if (hasContent && !invoiceEl.value.trim()){
-        invoiceEl.classList.add('invalid');
-        invoiceMissing = true;
-      }
-    });
-    if (invoiceMissing) errors.push('Invoice number is required for every payment line item.');
-
     // maxlength only blocks typing - text pre-filled by Copy From An Existing Request or
     // Edit & Resubmit (saved under the old 200-character limit) can still be longer.
     var descTooLong = false;
@@ -2479,7 +2466,9 @@ window.eVoucherSignInHandlers = window.eVoucherSignInHandlers || [];
     var rows = Array.prototype.slice.call(lineItemsBody.querySelectorAll('tr')).map(function(tr){
       return {
         description: tr.querySelector('.desc-input').value,
-        invoice: tr.querySelector('.invoice-input').value,
+        // Invoice/Ref No. was removed from the form (2026-12-12); the SharePoint InvoiceNo
+        // column stays for older requests but new line items save it blank.
+        invoice: '',
         amount: parseAmount(tr.querySelector('.amount-input').value)
       };
     });
